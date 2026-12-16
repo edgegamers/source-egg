@@ -57,6 +57,7 @@ Prefer standalone? Skip step 1. `SOURCE_MODE=auto` installs into the server's ow
 | Panel variable | Default | Purpose |
 |---|---|---|
 | `SOURCE_GAME` | `CS:S` | Select CS:GO, CS:S, DOD:S, L4D2 or TF2 before installation |
+| `SOURCE_ARCH` | `auto` | Engine architecture: `auto` follows the game's `srcds_run` wrapper, or `32`/`64`. CS:S ships both engines; 32-bit add-ons need `32` |
 | `INSTALL_METAMOD` | `1` | Install/check latest stable Metamod |
 | `METAMOD_VERSION` | empty | Optional exact upstream release tag |
 | `INSTALL_SOURCEMOD` | `1` | Install/check latest SourceMod prerelease |

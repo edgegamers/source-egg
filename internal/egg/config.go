@@ -15,7 +15,7 @@ type Config struct {
 	InstallMetamod, InstallSourceMod, GeneratePassword, UpdateGame, Validate                                                               bool
 	PersistLogs                                                                                                                            bool
 	CleanupEnabled, EnableFilter                                                                                                           bool
-	CustomParams, ConsoleLogLevel                                                                                                          string
+	CustomParams, ConsoleLogLevel, Arch                                                                                                    string
 	GDBDebugPort                                                                                                                           int
 	SourceModPlugins                                                                                                                       map[string]string
 }
@@ -28,6 +28,10 @@ func FromEnv(get func(string) string) (Config, error) {
 	c := Config{Dir: "/home/container", Game: p.Key, Branch: get("STEAM_BRANCH"), Mode: get("SOURCE_MODE"), Map: get("SRCDS_MAP"), Hostname: get("SERVER_HOSTNAME"), Password: get("SERVER_PASSWORD"), RCON: get("RCON_PASSWORD"), GSLT: get("STEAM_GSLT"), SteamCMD: "/home/container/.source/steamcmd/steamcmd.sh", SteamUsername: get("STEAM_USERNAME"), SteamPassword: get("STEAM_PASSWORD"), MetamodVersion: get("METAMOD_VERSION"), SourceModVersion: get("SOURCEMOD_VERSION"), InstallMetamod: get("INSTALL_METAMOD") != "0", InstallSourceMod: get("INSTALL_SOURCEMOD") != "0", GeneratePassword: get("GENERATE_PASSWORD") == "1", UpdateGame: get("AUTO_UPDATE") != "0", Validate: get("STEAM_VALIDATE") == "1", NodeWaitSeconds: 20}
 	if c.Mode == "" {
 		c.Mode = "auto"
+	}
+	c.Arch = get("SOURCE_ARCH")
+	if c.Arch == "" {
+		c.Arch = "auto"
 	}
 	c.PersistLogs = get("ENABLE_LOG_FILES") != "0"
 	c.CleanupEnabled = get("CLEANUP_ENABLED") == "1"
@@ -74,7 +78,10 @@ func FromEnv(get func(string) string) (Config, error) {
 	if c.Mode != "auto" && c.Mode != "managed" && c.Mode != "standalone" {
 		return c, errors.New("SOURCE_MODE must be auto, managed, or standalone")
 	}
-	if _, e = p.Command(game.Launch{Port: c.Port, MaxPlayers: c.MaxPlayers, Map: c.Map, Password: c.Password, RCON: c.RCON, Hostname: c.Hostname, GSLT: c.GSLT, CustomParams: c.CustomParams}); e != nil {
+	if _, _, e = p.Engine(c.Arch); e != nil {
+		return c, e
+	}
+	if _, e = p.Command(game.Launch{Port: c.Port, MaxPlayers: c.MaxPlayers, Map: c.Map, Password: c.Password, RCON: c.RCON, Hostname: c.Hostname, GSLT: c.GSLT, CustomParams: c.CustomParams, Arch: c.Arch}); e != nil {
 		return c, e
 	}
 	return c, nil

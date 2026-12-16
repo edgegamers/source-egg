@@ -257,7 +257,7 @@ func TestSourceModSwitchesAreStrictAndPreserveDefaults(t *testing.T) {
 }
 
 func TestDebugStartupExecutesGDBServerWithRealBinaryAndLiteralArguments(t *testing.T) {
-	cfg := optionsConfig(t, map[string]string{"GDB_DEBUG_PORT": "27016", "CUSTOM_PARAMS": `+sv_tags "debug server"`})
+	cfg := optionsConfig(t, map[string]string{"GDB_DEBUG_PORT": "27016", "CUSTOM_PARAMS": `+sv_tags "debug server"`, "SOURCE_ARCH": "64"})
 	bin := t.TempDir()
 	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
 	writeOptionFile(t, bin, "gdbserver", "#!/bin/sh\nprintf '%s\\n' \"$@\" > debugger-args\nprintf '%s\\n' \"$LD_LIBRARY_PATH\" > debugger-libs\n")
@@ -347,7 +347,7 @@ func TestPanelDefaultsProduceValidatedLaunchSettings(t *testing.T) {
 	for _, v := range panel.Variables {
 		env[v.Env] = v.Default
 	}
-	for _, name := range []string{"CUSTOM_PARAMS", "CLEANUP_ENABLED", "ENABLE_FILTER", "CONSOLE_LOG_LEVEL", "SOURCEMOD_PLUGIN_BASECHAT", "SOURCEMOD_PLUGIN_ROCKTHEVOTE"} {
+	for _, name := range []string{"CUSTOM_PARAMS", "CLEANUP_ENABLED", "ENABLE_FILTER", "CONSOLE_LOG_LEVEL", "SOURCEMOD_PLUGIN_BASECHAT", "SOURCEMOD_PLUGIN_ROCKTHEVOTE", "SOURCE_ARCH"} {
 		if _, ok := env[name]; !ok {
 			t.Errorf("missing panel control %s", name)
 		}
@@ -474,12 +474,12 @@ func TestPrepareNegotiatesOldNodeOnceWithoutDowngradingDeliveryErrors(t *testing
 func TestStandardLaunchPassesMetadataLiterallyWithoutShellEvaluation(t *testing.T) {
 	cfg := optionsConfig(t, map[string]string{"SERVER_HOSTNAME": "server $(touch unexpected)", "CUSTOM_PARAMS": `+sv_tags "two words"`})
 	// Valve wrappers can reconstruct a command string and split quoted values.
-	writeOptionFile(t, cfg.Dir, "srcds_run", "#!/bin/sh\nexec ./srcds_linux64 $*\n")
-	writeOptionFile(t, cfg.Dir, "srcds_linux64", "#!/bin/sh\nprintf '%s\\n' \"$@\" > received-args\n")
+	writeOptionFile(t, cfg.Dir, "srcds_run", "#!/bin/sh\nexec ./srcds_linux $*\n")
+	writeOptionFile(t, cfg.Dir, "srcds_linux", "#!/bin/sh\nprintf '%s\\n' \"$@\" > received-args\n")
 	if err := os.Chmod(filepath.Join(cfg.Dir, "srcds_run"), 0755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Chmod(filepath.Join(cfg.Dir, "srcds_linux64"), 0755); err != nil {
+	if err := os.Chmod(filepath.Join(cfg.Dir, "srcds_linux"), 0755); err != nil {
 		t.Fatal(err)
 	}
 	e := Egg{Config: cfg, Installer: &installRecorder{}}
@@ -499,9 +499,15 @@ func TestStandardLaunchPassesMetadataLiterallyWithoutShellEvaluation(t *testing.
 }
 
 func TestDirectArgvLaunchUsesEachGameArchitecture(t *testing.T) {
-	for _, tc := range []struct{ game, binary string }{{"css", "./srcds_linux64"}, {"csgo", "./srcds_linux64"}, {"dods", "./srcds_linux64"}, {"l4d2", "./srcds_linux"}, {"tf2", "./srcds_linux64"}} {
-		t.Run(tc.game, func(t *testing.T) {
-			cfg := optionsConfig(t, map[string]string{"SOURCE_GAME": tc.game, "CUSTOM_PARAMS": `+sv_tags "test server"`, "CONSOLE_LOG_LEVEL": "ERROR"})
+	for _, tc := range []struct{ game, arch, binary string }{
+		{"css", "auto", "./srcds_linux"}, {"css", "32", "./srcds_linux"}, {"css", "64", "./srcds_linux64"},
+		{"csgo", "auto", "./srcds_linux"}, {"csgo", "64", "./srcds_linux64"},
+		{"dods", "auto", "./srcds_linux"}, {"dods", "64", "./srcds_linux64"},
+		{"l4d2", "auto", "./srcds_linux"}, {"l4d2", "32", "./srcds_linux"},
+		{"tf2", "auto", "./srcds_linux64"}, {"tf2", "64", "./srcds_linux64"},
+	} {
+		t.Run(tc.game+"/"+tc.arch, func(t *testing.T) {
+			cfg := optionsConfig(t, map[string]string{"SOURCE_GAME": tc.game, "SOURCE_ARCH": tc.arch, "CUSTOM_PARAMS": `+sv_tags "test server"`, "CONSOLE_LOG_LEVEL": "ERROR"})
 			for _, name := range []string{"srcds_linux", "srcds_linux64"} {
 				writeOptionFile(t, cfg.Dir, name, "#!/bin/sh\nprintf '%s\\n' \"$0\" > native-binary\nprintf '%s\\n' \"$@\" > native-args\n")
 				if err := os.Chmod(filepath.Join(cfg.Dir, name), 0755); err != nil {
@@ -553,5 +559,70 @@ func TestCleanupKeepsOpenFilesAndHonorsOnStartSetting(t *testing.T) {
 	}
 	if _, err = os.Stat(filepath.Join(cfg.Dir, "open.dem")); err != nil {
 		t.Fatal("removed open file")
+	}
+}
+
+func TestCustomParamsKeepTheWrapperArchitecture(t *testing.T) {
+	for _, tc := range []struct{ arch, params, want string }{
+		{"", "", "./srcds_run"}, {"", "-tickrate 100", "./srcds_linux"},
+		{"auto", "", "./srcds_run"}, {"auto", "-tickrate 100", "./srcds_linux"},
+		{"32", "", "./srcds_run"}, {"32", "-tickrate 100", "./srcds_linux"},
+		{"64", "", "./srcds_run_64"}, {"64", "-tickrate 100", "./srcds_linux64"},
+	} {
+		t.Run(tc.arch+"/"+tc.params, func(t *testing.T) {
+			cfg := optionsConfig(t, map[string]string{"SOURCE_ARCH": tc.arch, "CUSTOM_PARAMS": tc.params, "CONSOLE_LOG_LEVEL": "ERROR"})
+			// Valve's CS:S server ships both engines and both wrappers.
+			for _, name := range []string{"srcds_run", "srcds_run_64", "srcds_linux", "srcds_linux64"} {
+				writeOptionFile(t, cfg.Dir, name, "#!/bin/sh\nprintf '%s\\n' \"$0\" > launched\n")
+				if err := os.Chmod(filepath.Join(cfg.Dir, name), 0755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			e := Egg{Config: cfg, Installer: &installRecorder{}}
+			if err := e.Run(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			launched, err := os.ReadFile(filepath.Join(cfg.Dir, "launched"))
+			if err != nil || string(launched) != tc.want+"\n" {
+				t.Fatalf("launched %q,%v; want %s", launched, err, tc.want)
+			}
+		})
+	}
+}
+
+func TestSourceArchRejectsInvalidAndUnavailableEngines(t *testing.T) {
+	for _, tc := range []struct{ game, arch string }{{"css", "x86"}, {"css", "amd64"}, {"css", " 64"}, {"l4d2", "64"}, {"tf2", "32"}} {
+		env := map[string]string{"SOURCE_GAME": tc.game, "SERVER_PORT": "27015", "SOURCE_ARCH": tc.arch}
+		if _, err := FromEnv(func(k string) string { return env[k] }); err == nil || !strings.Contains(err.Error(), "SOURCE_ARCH") {
+			t.Errorf("%s accepted SOURCE_ARCH=%q: %v", tc.game, tc.arch, err)
+		}
+	}
+	env := map[string]string{"SOURCE_GAME": "css", "SERVER_PORT": "27015"}
+	if cfg, err := FromEnv(func(k string) string { return env[k] }); err != nil || cfg.Arch != "auto" {
+		t.Fatalf("empty SOURCE_ARCH = %q, %v", cfg.Arch, err)
+	}
+}
+
+func TestSelectedEngineMissingFailsWithoutFallback(t *testing.T) {
+	for _, tc := range []struct{ params, present, missing string }{
+		{"", "srcds_run", "srcds_run_64"},
+		{"-tickrate 100", "srcds_linux", "srcds_linux64"},
+	} {
+		t.Run(tc.missing, func(t *testing.T) {
+			cfg := optionsConfig(t, map[string]string{"SOURCE_ARCH": "64", "CUSTOM_PARAMS": tc.params})
+			writeOptionFile(t, cfg.Dir, tc.present, "#!/bin/sh\ntouch fell-back\n")
+			if err := os.Chmod(filepath.Join(cfg.Dir, tc.present), 0755); err != nil {
+				t.Fatal(err)
+			}
+			e := Egg{Config: cfg, Installer: &installRecorder{}, Progress: io.Discard}
+			prepared, err := e.Prepare(context.Background())
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = e.command(prepared)
+			if err == nil || !strings.Contains(err.Error(), tc.missing) || !strings.Contains(err.Error(), "SOURCE_ARCH=64") {
+				t.Fatalf("missing %s: %v", tc.missing, err)
+			}
+		})
 	}
 }

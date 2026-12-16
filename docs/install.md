@@ -76,6 +76,8 @@ Restart policies are `immediate`, `empty`, and `window`. Window mode restarts wh
 
 `SOURCE_MODE=standalone` keeps private game files while still allowing node caching/passwords. `managed` requires sharing; `auto` chooses on first start. An already managed volume refuses unsafe local SteamCMD fallback. Materializing it back to standalone is not automated.
 
+`SOURCE_ARCH` selects the engine: `auto` (default) follows the game's `srcds_run` wrapper, `32` or `64` forces one. CS:S ships both engines; 32-bit Metamod/SourceMod add-ons need `32`. It changes only the launched executable, not the installation identity or shared generation.
+
 ## Shared content and rollback
 
 Complete builds live under `/srv/source-shared/generations/<game>/<branch>/<runtime>/<build-token>`. Updates use private staging copies, validate the install and publish fresh generations. Peak disk use includes retained builds plus staging; unchanged remote build IDs avoid staging copies.

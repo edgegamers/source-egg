@@ -63,6 +63,16 @@
             "field_type": "text"
         },
         {
+            "name": "Engine architecture",
+            "description": "Auto follows the game's srcds_run wrapper. CS:S ships both engines; 32-bit add-ons need 32.",
+            "env_variable": "SOURCE_ARCH",
+            "default_value": "auto",
+            "user_viewable": true,
+            "user_editable": false,
+            "rules": "required|string|in:auto,32,64",
+            "field_type": "text"
+        },
+        {
             "name": "Map",
             "description": "Leave empty for the selected game's default map.",
             "env_variable": "SRCDS_MAP",

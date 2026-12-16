@@ -71,3 +71,42 @@ func TestLaunchRejectsConsoleInjectionAndPortZero(t *testing.T) {
 		}
 	}
 }
+
+func TestEngineFollowsWrapperUnlessArchitectureIsChosen(t *testing.T) {
+	for _, tt := range []struct{ key, arch, script, binary string }{
+		{"css", "", "./srcds_run", "srcds_linux"},
+		{"css", "auto", "./srcds_run", "srcds_linux"},
+		{"css", "32", "./srcds_run", "srcds_linux"},
+		{"css", "64", "./srcds_run_64", "srcds_linux64"},
+		{"csgo", "auto", "./srcds_run", "srcds_linux"},
+		{"dods", "64", "./srcds_run_64", "srcds_linux64"},
+		{"l4d2", "auto", "./srcds_run", "srcds_linux"},
+		{"l4d2", "32", "./srcds_run", "srcds_linux"},
+		{"l4d2", "64", "", ""},
+		{"tf2", "auto", "./srcds_run_64", "srcds_linux64"},
+		{"tf2", "64", "./srcds_run_64", "srcds_linux64"},
+		{"tf2", "32", "", ""},
+		{"css", "x86_64", "", ""},
+	} {
+		t.Run(tt.key+"/"+tt.arch, func(t *testing.T) {
+			p, _ := Lookup(tt.key)
+			script, binary, err := p.Engine(tt.arch)
+			if tt.script == "" {
+				if err == nil {
+					t.Fatalf("accepted %s, %s", script, binary)
+				}
+				return
+			}
+			if err != nil || script != tt.script || binary != tt.binary {
+				t.Fatalf("got %s, %s, %v", script, binary, err)
+			}
+			args, err := p.Command(Launch{Port: 27015, Arch: tt.arch})
+			if err != nil || args[0] != tt.script {
+				t.Fatalf("launch %v, %v", args, err)
+			}
+			if id, _ := p.Identity("public"); id.Runtime != p.Runtime {
+				t.Fatal("architecture changed the install identity")
+			}
+		})
+	}
+}
