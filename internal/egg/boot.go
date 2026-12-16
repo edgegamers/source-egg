@@ -209,7 +209,7 @@ func (e *Egg) Prepare(ctx context.Context) (Prepared, error) {
 	if err = e.cleanup(ctx, root, response.CleanupManaged || legacyNode); err != nil {
 		return result, err
 	}
-	result.Args, err = p.Command(game.Launch{Port: c.Port, MaxPlayers: c.MaxPlayers, Map: c.Map, Hostname: c.Hostname, Password: result.Password, RCON: c.RCON, GSLT: c.GSLT, CustomParams: c.CustomParams})
+	result.Args, err = p.Command(game.Launch{Port: c.Port, MaxPlayers: c.MaxPlayers, Map: c.Map, Hostname: c.Hostname, Password: result.Password, RCON: c.RCON, GSLT: c.GSLT, CustomParams: c.CustomParams, Arch: c.Arch})
 	if err != nil {
 		return result, err
 	}

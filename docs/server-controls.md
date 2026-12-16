@@ -4,6 +4,7 @@ Set these variables in the server's panel Startup settings, then restart the ser
 
 | Panel variable | Default | Purpose |
 | --- | --- | --- |
+| `SOURCE_ARCH` | `auto` | Engine architecture: `auto`, `32`, or `64`. `auto` follows the game's wrapper script. CS:S ships both engines; 32-bit Metamod/SourceMod add-ons need `32`. |
 | `CUSTOM_PARAMS` | Empty | Additional game arguments, with quoted values supported. |
 | `CLEANUP_ENABLED` | `0` | Enable the server's cleanup fallback before launch. |
 | `ENABLE_FILTER` | `0` | Apply the server's console filter to panel output. |
@@ -47,7 +48,7 @@ Managed settings must use their dedicated panel variables: `SOURCE_GAME`, `SERVE
 -steam_dir -steamcmd_dir -autoupdate -pidfile
 ```
 
-With nonempty custom parameters, the egg launches the native engine executable directly, preserving argument boundaries that a shell wrapper could lose. It supplies the engine's library search paths and retains any existing `LD_LIBRARY_PATH` after those paths. With empty custom parameters and debugging disabled, the usual `srcds_run` or `srcds_run_64` launch remains in use.
+With nonempty custom parameters, the egg launches the native engine executable directly, preserving argument boundaries that a shell wrapper could lose. It supplies the engine's library search paths and retains any existing `LD_LIBRARY_PATH` after those paths. With empty custom parameters and debugging disabled, the usual `srcds_run` or `srcds_run_64` launch remains in use. Both paths start the same `SOURCE_ARCH` engine, so setting custom parameters never changes the architecture.
 
 ## Console filtering and levels
 
@@ -210,13 +211,13 @@ gdbserver --once 0.0.0.0:27016 ./srcds_linux64 <validated game arguments>
 
 It launches a new engine process under the debugger; it does not attach to an existing server. `gdbserver` waits for a debugger connection, so normal game readiness will not occur until the debugger starts or continues the inferior. `--once` serves one debugger connection.
 
-| Game | Native executable selection for debugging or custom argv |
-| --- | --- |
-| CS:GO, CS:S, DOD:S | `srcds_linux64` when present, otherwise `srcds_linux`. |
-| L4D2 | `srcds_linux`. |
-| TF2 | `srcds_linux64`. |
+| Game | `SOURCE_ARCH=auto` | `32` | `64` |
+| --- | --- | --- | --- |
+| CS:GO, CS:S, DOD:S | `srcds_run` / `srcds_linux` | `srcds_run` / `srcds_linux` | `srcds_run_64` / `srcds_linux64` |
+| L4D2 | `srcds_run` / `srcds_linux` | `srcds_run` / `srcds_linux` | Rejected at startup. |
+| TF2 | `srcds_run_64` / `srcds_linux64` | Rejected at startup. | `srcds_run_64` / `srcds_linux64` |
 
-The selected file must exist and be executable. Missing binaries or `gdbserver` stop startup; the egg does not silently fall back to a different launch mode. The native engine receives the normal game arguments plus validated custom arguments, with library paths for the selected architecture.
+The wrapper script is used for normal starts; the native executable for debugging or custom argv. The selected file must exist and be executable. Missing files or `gdbserver` stop startup, naming the file and `SOURCE_ARCH`; the egg does not silently fall back to a different architecture or launch mode. The native engine receives the normal game arguments plus validated custom arguments, with library paths for the selected architecture.
 
 The container must permit debugging through its ptrace/security policy, and the allocated TCP port must be reachable from the debugger. The egg does not change panel allocations, firewall rules, or container security settings. Debugger access controls the game process: restrict access to the debug port and clear `GDB_DEBUG_PORT` or set it to `0` when finished. Install matching binaries/symbols in the debugging client as needed; the egg does not supply game debug symbols.
 

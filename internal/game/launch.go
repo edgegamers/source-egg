@@ -2,6 +2,7 @@ package game
 
 import (
 	"errors"
+	"fmt"
 	"strconv"
 	"strings"
 )
@@ -9,10 +10,37 @@ import (
 type Launch struct {
 	Port, MaxPlayers                    int
 	Map, Hostname, Password, RCON, GSLT string
-	CustomParams                        string
+	CustomParams, Arch                  string
+}
+
+// Engine resolves SOURCE_ARCH to the wrapper script and native binary.
+// "auto" follows the profile's own wrapper, so direct argv launches keep the
+// architecture srcds_run would start. Fixed runtimes refuse the other one.
+func (p Profile) Engine(arch string) (script, binary string, err error) {
+	switch arch {
+	case "", "auto":
+		arch = "32"
+		if p.Executable == "./srcds_run_64" {
+			arch = "64"
+		}
+	case "32", "64":
+	default:
+		return "", "", errors.New("SOURCE_ARCH must be auto, 32, or 64")
+	}
+	if p.Runtime == "linux32" && arch == "64" || p.Runtime == "linux64" && arch == "32" {
+		return "", "", fmt.Errorf("SOURCE_ARCH=%s is unavailable for %s; it ships only the %s-bit engine (use auto)", arch, p.Name, strings.TrimPrefix(p.Runtime, "linux"))
+	}
+	if arch == "64" {
+		return "./srcds_run_64", "srcds_linux64", nil
+	}
+	return "./srcds_run", "srcds_linux", nil
 }
 
 func (p Profile) Command(l Launch) ([]string, error) {
+	script, _, err := p.Engine(l.Arch)
+	if err != nil {
+		return nil, err
+	}
 	if l.Port < 1 || l.Port > 65535 {
 		return nil, errors.New("invalid game port")
 	}
@@ -30,7 +58,7 @@ func (p Profile) Command(l Launch) ([]string, error) {
 	if l.MaxPlayers < 0 || l.MaxPlayers > 128 {
 		return nil, errors.New("invalid player limit")
 	}
-	args := []string{p.Executable, "-game", p.Dir, "-console", "-usercon", "-norestart", "-strictportbind", "-ip", "0.0.0.0", "-port", strconv.Itoa(l.Port), "+map", l.Map}
+	args := []string{script, "-game", p.Dir, "-console", "-usercon", "-norestart", "-strictportbind", "-ip", "0.0.0.0", "-port", strconv.Itoa(l.Port), "+map", l.Map}
 	if l.MaxPlayers > 0 {
 		key := "-maxplayers"
 		if p.Key == "csgo" {

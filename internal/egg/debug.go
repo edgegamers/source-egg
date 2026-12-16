@@ -15,7 +15,19 @@ func (e *Egg) command(p Prepared) (*exec.Cmd, error) {
 	if len(args) == 0 {
 		return nil, errors.New("empty launch command")
 	}
+	_, binary, err := p.Profile.Engine(e.Config.Arch)
+	if err != nil {
+		return nil, err
+	}
+	root, err := os.OpenRoot(e.Config.Dir)
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
 	if e.Config.GDBDebugPort == 0 && strings.TrimSpace(e.Config.CustomParams) == "" {
+		if err = e.engineTarget(root, strings.TrimPrefix(args[0], "./")); err != nil {
+			return nil, err
+		}
 		cmd := exec.Command(args[0], args[1:]...)
 		cmd.Dir = e.Config.Dir
 		return cmd, nil
@@ -25,42 +37,17 @@ func (e *Egg) command(p Prepared) (*exec.Cmd, error) {
 	}
 	debugger := ""
 	if e.Config.GDBDebugPort != 0 {
-		var err error
 		debugger, err = exec.LookPath("gdbserver")
 		if err != nil {
 			return nil, errors.New("GDB_DEBUG_PORT requires gdbserver in the runtime image")
 		}
 	}
-	root, err := os.OpenRoot(e.Config.Dir)
-	if err != nil {
+	// Never fall back to the other architecture: 32-bit add-ons cannot load
+	// into srcds_linux64, and the reverse.
+	if err = e.engineTarget(root, binary); err != nil {
 		return nil, err
 	}
-	defer root.Close()
-	candidates := []string{"srcds_linux64", "srcds_linux"}
-	if p.Profile.Runtime == "linux32" {
-		candidates = []string{"srcds_linux"}
-	}
-	if p.Profile.Runtime == "linux64" {
-		candidates = []string{"srcds_linux64"}
-	}
-	binary := ""
-	for _, name := range candidates {
-		st, err := root.Stat(name)
-		if os.IsNotExist(err) {
-			continue
-		}
-		if err != nil {
-			return nil, err
-		}
-		if !st.Mode().IsRegular() || st.Mode().Perm()&0111 == 0 {
-			return nil, fmt.Errorf("engine target %s is not executable", name)
-		}
-		binary = "./" + name
-		break
-	}
-	if binary == "" {
-		return nil, errors.New("no Source engine binary available for direct argv launch")
-	}
+	binary = "./" + binary
 	cmd := exec.Command(binary, args[1:]...)
 	if debugger != "" {
 		debugArgs := []string{"--once", "0.0.0.0:" + strconv.Itoa(e.Config.GDBDebugPort), binary}
@@ -79,4 +66,22 @@ func (e *Egg) command(p Prepared) (*exec.Cmd, error) {
 	}
 	cmd.Env = append(os.Environ(), "LD_LIBRARY_PATH="+strings.Join(libs, ":"))
 	return cmd, nil
+}
+
+func (e *Egg) engineTarget(root *os.Root, name string) error {
+	arch := e.Config.Arch
+	if arch == "" {
+		arch = "auto"
+	}
+	st, err := root.Stat(name)
+	if os.IsNotExist(err) {
+		return fmt.Errorf("engine target %s is missing for SOURCE_ARCH=%s", name, arch)
+	}
+	if err != nil {
+		return err
+	}
+	if !st.Mode().IsRegular() || st.Mode().Perm()&0111 == 0 {
+		return fmt.Errorf("engine target %s is not executable", name)
+	}
+	return nil
 }
